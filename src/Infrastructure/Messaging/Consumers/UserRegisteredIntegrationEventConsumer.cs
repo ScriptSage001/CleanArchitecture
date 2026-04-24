@@ -1,6 +1,8 @@
-using Application.Abstractions.Authentication;
+using Application.Common.Abstractions.Identity;
+using Application.Common.Abstractions.Tracing;
 using Application.Contracts.Events;
 using Infrastructure.Messaging.Common;
+using Infrastructure.Tracing;
 using MassTransit;
 using Microsoft.Extensions.Logging;
 
@@ -8,8 +10,11 @@ namespace Infrastructure.Messaging.Consumers;
 
 public class UserRegisteredIntegrationEventConsumer(
     ILogger<UserRegisteredIntegrationEventConsumer> logger,
-    IUserContext userContext)
-    : BaseEventConsumer<UserRegisteredIntegrationEventConsumer, UserRegisteredIntegrationEvent>(logger, userContext)
+    ICurrentUserSetter userContext,
+    ITraceContextSetter traceContext,
+    TraceContextEnricher traceContextEnricher)
+    : BaseEventConsumer<UserRegisteredIntegrationEventConsumer, UserRegisteredIntegrationEvent>
+        (logger, userContext, traceContext, traceContextEnricher)
 {
     private readonly ILogger<UserRegisteredIntegrationEventConsumer> _logger = logger;
 

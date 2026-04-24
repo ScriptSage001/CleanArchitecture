@@ -1,5 +1,8 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.4.11605.240
+MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "API", "API\API.csproj", "{F892D593-B63C-45B0-BD99-39D4856F58D4}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{B9425D5E-9C0E-4EEF-872E-DFAA03076A06}"
@@ -15,7 +18,28 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Infrastructure", "Infrastru
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Persistence", "Persistence\Persistence.csproj", "{DF4E7372-5044-453E-BB43-E9DA34109CCE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SharedKernel", "SharedKernel\SharedKernel.csproj", "{E75300A7-2352-43BD-A99F-599CD103EA76}"
+Project("{E53339B2-1760-4266-BCC7-CA923CBCF16C}") = "docker-compose", "docker-compose.dcproj", "{81DDED9D-158B-E303-5F62-77A2896D2A5A}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".containers", ".containers", "{3C0945D7-9EAE-4D45-B402-027FF58C8F0E}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "grafana", "grafana", "{E7B13860-F90A-47F3-A68C-FC0BDC7C9A98}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "otel", "otel", "{E9897DCA-2248-49B4-97DA-4A3CFA460872}"
+	ProjectSection(SolutionItems) = preProject
+		.containers\otel\config.yaml = .containers\otel\config.yaml
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "prometheus", "prometheus", "{53AB24FD-02B7-48B7-8CE3-57C896618155}"
+	ProjectSection(SolutionItems) = preProject
+		.containers\prometheus\prometheus.yml = .containers\prometheus\prometheus.yml
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "provisioning", "provisioning", "{9D60B885-58E1-4E63-B4D9-741B5D238459}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "datasources", "datasources", "{A61F1D5E-76F8-49EE-89BB-8CA70187B3BD}"
+	ProjectSection(SolutionItems) = preProject
+		.containers\grafana\provisioning\datasources\datasources.yml = .containers\grafana\provisioning\datasources\datasources.yml
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -43,9 +67,23 @@ Global
 		{DF4E7372-5044-453E-BB43-E9DA34109CCE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{DF4E7372-5044-453E-BB43-E9DA34109CCE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{DF4E7372-5044-453E-BB43-E9DA34109CCE}.Release|Any CPU.Build.0 = Release|Any CPU
-		{E75300A7-2352-43BD-A99F-599CD103EA76}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{E75300A7-2352-43BD-A99F-599CD103EA76}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{E75300A7-2352-43BD-A99F-599CD103EA76}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{E75300A7-2352-43BD-A99F-599CD103EA76}.Release|Any CPU.Build.0 = Release|Any CPU
+		{81DDED9D-158B-E303-5F62-77A2896D2A5A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{81DDED9D-158B-E303-5F62-77A2896D2A5A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{81DDED9D-158B-E303-5F62-77A2896D2A5A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{81DDED9D-158B-E303-5F62-77A2896D2A5A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{3C0945D7-9EAE-4D45-B402-027FF58C8F0E} = {B9425D5E-9C0E-4EEF-872E-DFAA03076A06}
+		{E7B13860-F90A-47F3-A68C-FC0BDC7C9A98} = {3C0945D7-9EAE-4D45-B402-027FF58C8F0E}
+		{E9897DCA-2248-49B4-97DA-4A3CFA460872} = {3C0945D7-9EAE-4D45-B402-027FF58C8F0E}
+		{53AB24FD-02B7-48B7-8CE3-57C896618155} = {3C0945D7-9EAE-4D45-B402-027FF58C8F0E}
+		{9D60B885-58E1-4E63-B4D9-741B5D238459} = {E7B13860-F90A-47F3-A68C-FC0BDC7C9A98}
+		{A61F1D5E-76F8-49EE-89BB-8CA70187B3BD} = {9D60B885-58E1-4E63-B4D9-741B5D238459}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {213C07BD-FFCD-4E5C-9EBD-6244E152BF9D}
 	EndGlobalSection
 EndGlobal

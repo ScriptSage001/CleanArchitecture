@@ -1,9 +1,9 @@
-using Application.Abstractions;
+using Application.Common.Abstractions;
 using Application.Contracts.Events;
+using CoreKernel.Messaging.Events;
 using Domain.Events;
 using MassTransit;
 using Microsoft.Extensions.Logging;
-using SharedKernel.Messaging.Abstractions;
 
 namespace Application.Users.EventHandlers;
 

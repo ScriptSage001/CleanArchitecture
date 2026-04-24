@@ -11,9 +11,15 @@ public static class ApplicationBuilderExtensions
             foreach (var description in descriptions)
             {
                 options.SwaggerEndpoint(
-                    $"/swagger/{description.GroupName}/swagger.json", 
-                    description.GroupName.ToUpperInvariant());
+                    url: $"/swagger/{description.GroupName}/swagger.json", 
+                    name: $"CleanArchitecture_Template API {description.GroupName.ToUpperInvariant()}");
             }
+
+            // Pre-configure the Authorize dialog to use Bearer scheme.
+            options.OAuthUsePkce();
+            options.EnablePersistAuthorization();
+            options.DisplayRequestDuration();
+            options.DefaultModelsExpandDepth(-1);
         });
 
         return app;

@@ -1,19 +1,25 @@
-using Application.Abstractions.Authentication;
-using Application.Abstractions.Persistence;
+using Application.Common.Abstractions.Identity;
+using Application.Common.Abstractions.Persistence;
+using Application.Common.Abstractions.Tracing;
+using CoreKernel.DomainMarkers.Auditing;
+using CoreKernel.DomainMarkers.SoftDeletion;
+using CoreKernel.DomainMarkers.Tracing;
+using CoreKernel.Primitives.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using SharedKernel.Primitives;
 
 namespace Persistence;
 
 public sealed class UnitOfWork(
     ApplicationDbContext appDbContext,
-    IUserContext userContext,
+    ICurrentUser userContext,
+    ITraceContext traceContext,
     IMediator mediator)
     : IUnitOfWork
 {
     private readonly ApplicationDbContext _appDbContext = appDbContext;
-    private readonly IUserContext _userContext = userContext;
+    private readonly ICurrentUser _userContext = userContext;
+    private readonly ITraceContext _traceContext = traceContext;
     private readonly IMediator _mediator = mediator;
 
     #region Public Methods
@@ -27,8 +33,11 @@ public sealed class UnitOfWork(
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         UpdateAuditableEntities();
+        UpdateTimeStampedEntities();
         HandleSoftDelete();
+
         var result =  await _appDbContext.SaveChangesAsync(cancellationToken);
+        
         await DispatchDomainEvents(cancellationToken);
         return result;
     }
@@ -63,7 +72,15 @@ public sealed class UnitOfWork(
     /// </summary>
     private void UpdateAuditableEntities()
     {
-        var currentUser = _userContext.GetUserName();
+        var currentUser = _userContext.UserName;
+
+        if (string.IsNullOrWhiteSpace(currentUser))
+            throw new InvalidOperationException(
+                "ICurrentUser.UserName is blank. " +
+                "Ensure the HTTP pipeline resolves claims correctly, or call " +
+                "ICurrentUserSetter.SetProcessName() / SetFromRegistration() " +
+                "before any repository write in background jobs and event consumers.");
+
         var entities = _appDbContext.ChangeTracker.Entries<IAuditable>();
 
         foreach (var entity in entities)
@@ -71,21 +88,42 @@ public sealed class UnitOfWork(
             if (entity.State == EntityState.Added)
             {
                 entity
-                    .Property(x => x.CreatedOn)
-                    .CurrentValue = DateTimeOffset.Now;
-
-                entity
                     .Property(x => x.CreatedBy)
-                    .CurrentValue = currentUser!;
+                    .CurrentValue = currentUser;
             }
 
-            entity
-                .Property(x => x.UpdatedOn)
-                .CurrentValue = DateTimeOffset.Now;
+            if (entity.State is EntityState.Added or EntityState.Modified)
+            {
+                entity
+                    .Property(x => x.LastModifiedBy)
+                    .CurrentValue = currentUser;
+            }
+        }
+    }
 
-            entity
-                .Property(x => x.UpdatedBy)
-                .CurrentValue = currentUser!;
+    /// <summary>
+    /// Sets CreatedOn / LastModifiedOn on ITimeStamped entities via the ChangeTracker.
+    /// </summary>
+    private void UpdateTimeStampedEntities()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var entities = _appDbContext.ChangeTracker.Entries<ITimeStamped>();
+
+        foreach (var entity in entities)
+        {
+            if (entity.State == EntityState.Added)
+            {
+                entity
+                    .Property(x => x.CreatedOn)
+                    .CurrentValue = now;
+            }
+
+            if (entity.State is EntityState.Added or EntityState.Modified)
+            {
+                entity
+                    .Property(x => x.LastModifiedOn)
+                    .CurrentValue = now;
+            }
         }
     }
 
@@ -94,7 +132,16 @@ public sealed class UnitOfWork(
     /// </summary>
     private void HandleSoftDelete()
     {
-        var entities = _appDbContext.ChangeTracker.Entries<Entity>();
+        var currentUser = _userContext.UserName;
+
+        if (string.IsNullOrWhiteSpace(currentUser))
+            throw new InvalidOperationException(
+                "ICurrentUser.UserName is blank. " +
+                "Ensure the HTTP pipeline resolves claims correctly, or call " +
+                "ICurrentUserSetter.SetProcessName() / SetFromRegistration() " +
+                "before any repository write in background jobs and event consumers.");
+
+        var entities = _appDbContext.ChangeTracker.Entries<ISoftDeletable>();
 
         foreach (var entity in entities)
         {
@@ -102,9 +149,18 @@ public sealed class UnitOfWork(
             {
                 case EntityState.Deleted:
                     entity.State = EntityState.Modified;
+
                     entity
                         .Property(x => x.IsDeleted)
                         .CurrentValue = true;
+
+                    entity
+                        .Property(x => x.DeletedOn)
+                        .CurrentValue = DateTimeOffset.Now;
+
+                    entity
+                        .Property(x => x.DeletedBy)
+                        .CurrentValue = currentUser!;
                     break;
 
                 case EntityState.Added:
@@ -130,16 +186,16 @@ public sealed class UnitOfWork(
     private async Task DispatchDomainEvents(CancellationToken cancellationToken = default)
     {
         var domainEvents = _appDbContext
-                                                .ChangeTracker
-                                                .Entries<AggregateRoot>()
-                                                .Select(entry => entry.Entity)
-                                                .SelectMany(entity =>
-                                                {
-                                                    var domainEvents = entity.GetDomainEvents();
-                                                    entity.ClearDomainEvents();
-                                                    return domainEvents;
-                                                })
-                                                .ToList();
+                                .ChangeTracker
+                                .Entries<AggregateRoot<Guid>>()
+                                .Select(entry => entry.Entity)
+                                .SelectMany(entity =>
+                                {
+                                    var domainEvents = entity.GetDomainEvents();
+                                    entity.ClearDomainEvents();
+                                    return domainEvents;
+                                })
+                                .ToList();
 
         foreach (var domainEvent in domainEvents)
         {

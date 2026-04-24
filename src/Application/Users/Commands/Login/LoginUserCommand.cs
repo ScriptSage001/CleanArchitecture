@@ -1,11 +1,12 @@
-using SharedKernel.Messaging.Abstractions;
+using Application.Models;
+using CoreKernel.Messaging.Commands;
 
 namespace Application.Users.Commands.Login;
 
 /// <summary>
 /// Represents a command to log in a user with their email and password.
 /// </summary>
-public sealed record LoginUserCommand : ICommand<string>
+public sealed record LoginUserCommand : ICommand<AuthResultModel>
 {
     /// <summary>
     /// Gets or initializes the email address of the user attempting to log in.

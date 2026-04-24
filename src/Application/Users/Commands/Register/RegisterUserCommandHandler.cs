@@ -1,15 +1,14 @@
-using Application.Abstractions.Authentication;
-using Application.Abstractions.Persistence;
+using Application.Common.Abstractions.Authentication;
+using Application.Common.Abstractions.Identity;
+using Application.Common.Abstractions.Persistence;
+using Application.Common.Abstractions.Tracing;
 using Application.Models;
-using Domain.Entities;
+using CoreKernel.Functional.Results;
+using CoreKernel.Messaging.Commands;
+using Domain.AggregateRoots;
 using Domain.Errors;
-using Domain.Events;
+using Domain.Identifiers;
 using Domain.ValueObjects;
-using MassTransit;
-using SharedKernel.Abstractions;
-using SharedKernel.Abstractions.Tracing;
-using SharedKernel.FunctionalTypes;
-using SharedKernel.Messaging.Abstractions;
 
 namespace Application.Users.Commands.Register;
 
@@ -21,18 +20,20 @@ namespace Application.Users.Commands.Register;
 /// <param name="unitOfWork">The unit of work for managing transactions.</param>
 /// <param name="passwordHasher">The service for hashing user passwords.</param>
 public class RegisterUserCommandHandler(
-    IRepository<User> repository,
+    IRepository<User, UserId> repository,
     IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
-    ICorrelationIdAccessor correlationIdAccessor,
-    IUserContext userContext)
-    : ICommandHandler<RegisterUserCommand, UserModel>
+    ITokenProvider tokenProvider,
+    ITraceContext traceContext,
+    ICurrentUserSetter userContext)
+    : ICommandHandler<RegisterUserCommand, AuthResultModel>
 {
-    private readonly IRepository<User> _repository = repository;
+    private readonly IRepository<User, UserId> _repository = repository;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly IPasswordHasher _passwordHasher = passwordHasher;
-    private readonly ICorrelationIdAccessor _correlationIdAccessor = correlationIdAccessor;
-    private readonly IUserContext _userContext = userContext;
+    private readonly ITokenProvider _tokenProvider = tokenProvider;
+    private readonly ITraceContext _traceContext = traceContext;
+    private readonly ICurrentUserSetter _userContext = userContext;
 
     /// <summary>
     /// Handles the registration command by validating the request, creating a user, 
@@ -41,21 +42,22 @@ public class RegisterUserCommandHandler(
     /// <param name="request">The command containing user registration details.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A result containing the created user model or an error.</returns>
-    public async Task<Result<UserModel>> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
+    public async Task<Result<AuthResultModel>> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
     {
         var validationResult = await ValidateRequest(request, cancellationToken);
         if (validationResult.IsFailure)
         {
-            return Result.Failure<UserModel>(validationResult.Error);
+            return Result.Failure<AuthResultModel>(validationResult.Error);
         }
 
         var user = CreateUser(request);
+        var (accessToken, refreshToken) = CreateTokens(user);
 
-        _userContext.SetUserName(user.UserName.Value);
-        await _repository.Add(user, cancellationToken);
+        _userContext.SetFromRegistration(user.Id.ToString(), user.Email.ToString()!, user.UserName.ToString()!);
+        await _repository.AddAsync(user, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         
-        return CreateUserModel(user);
+        return CreateResponse(user, accessToken, refreshToken);
     }
 
     /// <summary>
@@ -79,15 +81,13 @@ public class RegisterUserCommandHandler(
             return Result.Failure(userName.Error);
         }
         
-        var existingUser = (await _repository
-                                .Query(
+        var userExists = await _repository
+                                .ExistsAsync(
                                     u =>
                                         u.Email == email.Value ||
                                         u.UserName == userName.Value,
-                                    cancellationToken))
-                                .AsEnumerable()
-                                .FirstOrDefault();
-        if (existingUser is not null)
+                                    cancellationToken);
+        if (userExists)
         {
             return Result.Failure(DomainErrors.User.UserNameOrEmailAlreadyInUse);
         }
@@ -110,29 +110,50 @@ public class RegisterUserCommandHandler(
             email: email,
             fullName: request.FullName,
             passwordHash: _passwordHasher.Hash(request.Password),
-            correlationId: _correlationIdAccessor.Get());
+            correlationId: _traceContext.CorrelationId);
 
         return user;
+    }
+
+    /// <summary>
+    /// Creates access and refresh token and adds refresh token to User
+    /// </summary>
+    /// <param name="user"></param>
+    /// <returns></returns>
+    private (string accessToken, string refreshToken) CreateTokens(User user)
+    {
+        var accessToken = _tokenProvider.GenerateAccessToken(user.Id.Value, user.UserName.Value, user.Email.Value, "");
+        var refreshTokenValue = _tokenProvider.GenerateRefreshToken();
+
+        user.AddRefreshToken(refreshTokenValue, _tokenProvider.RefreshTokenExpirationDays);
+
+        return (accessToken, refreshTokenValue);
     }
 
     /// <summary>
     /// Converts a user entity into a user model.
     /// </summary>
     /// <param name="user">The user entity to convert.</param>
+    /// <param name="accessToken">The Access Token.</param>
+    /// <param name="refreshToken">The Refresh Token.</param>
     /// <returns>A user model representing the user entity.</returns>
-    private static UserModel CreateUserModel(User user)
+    private AuthResultModel CreateResponse(User user, string accessToken, string refreshToken)
     {
-        return new UserModel
+        var userModel = new UserModel
         {
-            Id = user.Id,
+            Id = user.Id.Value,
             UserName = user.UserName.Value,
             Email = user.Email.Value,
             FullName = user.FullName,
             CreatedBy = user.CreatedBy,
             CreatedOn = user.CreatedOn.UtcDateTime,
-            UpdatedBy = user.UpdatedBy,
-            UpdatedOn = user.UpdatedOn.UtcDateTime,
+            UpdatedBy = user.LastModifiedBy,
+            UpdatedOn = user.LastModifiedOn.UtcDateTime,
             IsDeleted = user.IsDeleted
         };
+
+        var expiresAt = DateTime.UtcNow.AddMinutes(_tokenProvider.AccessTokenExpirationMinutes);
+
+        return new AuthResultModel(accessToken, refreshToken, expiresAt, userModel);
     }
 }

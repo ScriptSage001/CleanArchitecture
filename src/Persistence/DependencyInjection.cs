@@ -1,10 +1,8 @@
-using System.Diagnostics;
-using System.Reflection;
-using Application.Abstractions.Persistence;
+using Application.Common.Abstractions.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using SharedKernel.Abstractions;
+using System.Diagnostics;
 
 namespace Persistence;
 
@@ -23,7 +21,7 @@ public static class DependencyInjection
     {
         services.AddDbContext<ApplicationDbContext>((optionsBuilder) =>
         {
-            optionsBuilder.UseSqlServer(configuration.GetConnectionString("Database"),
+            optionsBuilder.UseNpgsql(configuration.GetConnectionString("Database"),
             b =>
             {
                 b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
@@ -35,15 +33,15 @@ public static class DependencyInjection
     private static void AddRepositories(this IServiceCollection services)
     {
         var implementations = AssemblyReference
-                                                .Assembly    
-                                                .GetTypes()
-                                                .Where(type => 
-                                                    type is { IsClass: true, IsAbstract: false } && 
-                                                    type.BaseType != null &&
-                                                    type.GetInterfaces()
-                                                        .Any(i =>
-                                                            i.IsGenericType &&
-                                                            i.GetGenericTypeDefinition() == typeof(IRepository<>)));
+                                    .Assembly    
+                                    .GetTypes()
+                                    .Where(type => 
+                                        type is { IsClass: true, IsAbstract: false } && 
+                                        type.BaseType != null &&
+                                        type.GetInterfaces()
+                                            .Any(i =>
+                                                i.IsGenericType &&
+                                                i.GetGenericTypeDefinition() == typeof(IRepository<,>)));
 
         foreach (var implementation in implementations)
         {
@@ -51,7 +49,7 @@ public static class DependencyInjection
                                                     .GetInterfaces()
                                                     .Where(i =>
                                                         i.IsGenericType &&
-                                                        i.GetGenericTypeDefinition() == typeof(IRepository<>));
+                                                        i.GetGenericTypeDefinition() == typeof(IRepository<,>));
             foreach (var serviceType in serviceTypes)
             {
                 services.AddScoped(serviceType, implementation);

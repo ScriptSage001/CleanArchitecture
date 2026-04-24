@@ -1,4 +1,8 @@
-﻿services:
+﻿name: clean-arch
+
+services:
+
+  # API
   api:
     image: ${DOCKER_REGISTRY-}api
     container_name: API
@@ -6,61 +10,193 @@
       context: .
       dockerfile: API/Dockerfile
     ports:
-        - "5000:8080"
-        - "5001:8081"
+      - "5000:8080"
+      - "5001:8081"
     depends_on:
-      - sqlserver
-      - seq
-      - rmq
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rmq:
+        condition: service_healthy
+      seq:
+        condition: service_started
+      otel-collector:
+        condition: service_started
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__Database=Host=postgres;Port=5432;Database=cleanarch;Username=postgres;Password=Password123!
+      - ConnectionString__Redis=redis:6379,abortConnect=false
+      - MessageBroker__Host=rmq
+      - MessageBroker__Username=guest
+      - MessageBroker__Password=guest
+      - Serilog__WriteTo__1__Args__serverUrl=http://seq:5341
+      - Serilog__WriteTo__2__Args__endpoint=http://otel-collector:4317
     networks:
       - clean-arch-net
-          
-  sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: SqlServer
+
+  # PostgreSQL
+  postgres:
+    image: postgres:16-alpine
+    container_name: PostgreSQL
     environment:
-      ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "Password123!"
+      POSTGRES_DB:       cleanarch
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: Password123!
     volumes:
-        - sqlvolume:/var/opt/mssql
+      - postgres-data:/var/lib/postgresql/data
     ports:
-      - "1433:1433"
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cleanarch"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks:
       - clean-arch-net
-    
-  rmq:
-    image: rabbitmq:management
-    container_name: RabbitMq
-    hostname: clean-arch-mq
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: Redis
+    command: >
+      redis-server
+      --requirepass Password123!
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --save 60 1
+      --loglevel notice
     volumes:
-      - ./.containers/queue/data/:/var/lib/rabbitmq
-      - ./.containers/queue/log/:/var/log/rabbitmq
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "Password123!", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - clean-arch-net
+
+  # RabbitMQ
+  rmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: RabbitMQ
+    hostname: clean-arch-mq
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - rabbitmq-logs:/var/log/rabbitmq
     ports:
-        - "15672:15672" # RabbitMQ Management UI
-        - "5672:5672"   # RabbitMQ AMQP protocol
+      - "15672:15672"   # Management UI
+      - "5672:5672"     # AMQP
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks:
       - clean-arch-net
-          
+
+  # Seq
   seq:
-    image: datalust/seq:2024.3
-    container_name: seq
+    image: datalust/seq:latest
+    container_name: Seq
     environment:
       - ACCEPT_EULA=Y
+    volumes:
+      - seq-data:/data
     ports:
-      - 8081:80
-      - 5341:5341
+      - "5341:5341"   # Serilog ingestion
+      - "8081:80"     # Seq UI → http://localhost:8081
     networks:
       - clean-arch-net
-        
+
+  # OpenTelemetry Collector
+  # Receives traces/metrics/logs from the API and fans out to Jaeger + Prometheus
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: OtelCollector
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./.containers/otel/config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Collector self-metrics
+    depends_on:
+      - jaeger
+      - prometheus
+    networks:
+      - clean-arch-net
+
+  # Jaeger — distributed tracing UI
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: Jaeger
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    volumes:
+      - jaeger-data:/badger
+    ports:
+      - "16686:16686"   # Jaeger UI → http://localhost:16686
+      - "14317:4317"    # OTLP gRPC (internal, used by otel-collector)
+    networks:
+      - clean-arch-net
+
+  # Prometheus — metrics scraper
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: Prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./.containers/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"   # Prometheus UI → http://localhost:9090
+    networks:
+      - clean-arch-net
+
+  # Grafana — unified dashboard for metrics (+ traces via Jaeger datasource)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: Grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./.containers/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3000:3000"   # Grafana UI → http://localhost:3000
+    depends_on:
+      - prometheus
+      - jaeger
+    networks:
+      - clean-arch-net
+
+# Networks
 networks:
   clean-arch-net:
     driver: bridge
-      
+
+# Volumes — named volumes persist data across container restarts
 volumes:
-  sqlvolume:
-      
+  postgres-data:
+  redis-data:
+  rabbitmq-data:
+  rabbitmq-logs:
+  seq-data:
+  jaeger-data:
+  prometheus-data:
+  grafana-data:

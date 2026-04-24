@@ -1,9 +1,9 @@
 using Application.Models;
-using SharedKernel.Messaging.Abstractions;
+using CoreKernel.Messaging.Queries;
 
 namespace Application.Users.Queries;
 
-public record UserQuery : IQuery<List<UserModel>>
+public record UserQuery : IQuery<UserModel>
 {
     public Guid? UserId { get; init; }
     

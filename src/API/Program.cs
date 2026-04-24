@@ -1,54 +1,69 @@
-using System.Reflection;
 using API;
 using API.Extensions;
 using Application;
+using Application.Common.Abstractions.Tracing;
 using Asp.Versioning;
-using Asp.Versioning.Builder;
-using CorrelationId;
 using Infrastructure;
+using Infrastructure.Tracing;
 using Persistence;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Host.UseSerilog((context, loggerConfig) 
-    => loggerConfig.ReadFrom.Configuration(context.Configuration));
+builder.Host.UseSerilog((context, services, loggerConfig) =>
+{
+    loggerConfig
+            .ReadFrom.Configuration(context.Configuration)
+            .ReadFrom.Services(services);
+});
 
 builder.Services
-            .AddPresentation()
+            .AddPresentation(builder.Configuration, builder.Environment.ApplicationName)
             .AddPersistence(builder.Configuration)
             .AddInfrastructure(builder.Configuration)
             .AddApplication(builder.Configuration);
 
-builder.Services.AddSwaggerGenWithAuth();
-
-builder.Services.AddEndpoints(Assembly.GetExecutingAssembly());
-
 var app = builder.Build();
 
-var apiVersionSet = app
-                                .NewApiVersionSet()
-                                .HasApiVersion(new ApiVersion(1, 0))
-                                .ReportApiVersions()
-                                .Build();
-var versionedGroup = app
-                        .MapGroup("api/v{version:apiVersion}")
-                        .WithApiVersionSet(apiVersionSet);
+app.UseExceptionHandler();
 
-app.MapEndpoints(versionedGroup);
+app.UseTraceContext();
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000}ms";
+    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
+    {
+        diagnosticContext.Set("RequestHost", httpContext.Request.Host.Value);
+        diagnosticContext.Set("RequestScheme", httpContext.Request.Scheme);
+        diagnosticContext.Set("UserAgent", httpContext.Request.Headers.UserAgent);
+        diagnosticContext.Set("CorrelationId", httpContext
+                                                    .RequestServices
+                                                    .GetRequiredService<ITraceContext>()
+                                                    .CorrelationId);
+    };
+});
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapPrometheusScrapingEndpoint();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwaggerWithUi();
 
-    // app.ApplyMigrations();
+    app.ApplyMigrations();
 }
 
-app.UseCorrelationId();
-app.UseRequestContextLogging();
-app.UseSerilogRequestLogging();
-app.UseExceptionHandler(cfg => cfg.UseCorrelationId());
-app.UseAuthentication();
-app.UseAuthorization();
+var apiVersionSet = app
+                        .NewApiVersionSet()
+                        .HasApiVersion(new ApiVersion(1, 0))
+                        .HasApiVersion(new ApiVersion(2, 0))
+                        .ReportApiVersions()
+                        .Build();
+
+app.MapEndpoints(apiVersionSet, routePrefix: "/api");
+
+app.UseHealthChecks();
 
 await app.RunAsync();

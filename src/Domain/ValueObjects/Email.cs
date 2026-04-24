@@ -1,6 +1,6 @@
+using CoreKernel.Functional.Results;
+using CoreKernel.Primitives.ValueObjects;
 using Domain.Errors;
-using SharedKernel.FunctionalTypes;
-using SharedKernel.Primitives;
 
 namespace Domain.ValueObjects;
 

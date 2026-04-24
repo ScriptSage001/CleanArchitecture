@@ -1,13 +1,18 @@
-﻿using System.Text;
-using Application.Abstractions;
-using Application.Abstractions.Authentication;
+﻿using Application.Common.Abstractions;
+using Application.Common.Abstractions.Authentication;
+using Application.Common.Abstractions.Identity;
 using Infrastructure.Authentication;
+using Infrastructure.Caching;
+using Infrastructure.Identity;
 using Infrastructure.Services;
+using Infrastructure.Tracing;
 using MassTransit;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using StackExchange.Redis;
+using System.Text;
 
 namespace Infrastructure;
 
@@ -17,7 +22,10 @@ public static class DependencyInjection
     {
         services.AddAuthenticationInternal(configuration);
         services.AddAuthorizationInternal();
+        services.AddIdentityInternal();
+        services.AddTracing();
         services.AddMessageBroker(configuration);
+        services.AddHybridCache(configuration);
 
         services.AddScoped<IEmailService, DummyEmailService>();
         
@@ -42,7 +50,6 @@ public static class DependencyInjection
             });
         
         services.AddHttpContextAccessor();
-        services.AddScoped<IUserContext, UserContext>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ITokenProvider, TokenProvider>();
          
@@ -55,6 +62,16 @@ public static class DependencyInjection
 
         return services;
     }
+
+    private static IServiceCollection AddIdentityInternal(this IServiceCollection services)
+    {
+        services.AddScoped<CurrentUserContext>();
+        services.AddScoped<CurrentUserService>();
+        services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUserService>());
+        services.AddScoped<ICurrentUserSetter>(sp => sp.GetRequiredService<CurrentUserService>());
+
+        return services;
+    }
     
     private static IServiceCollection AddMessageBroker(this IServiceCollection services, IConfiguration configuration)
     {
@@ -64,8 +81,7 @@ public static class DependencyInjection
             busConfigurator.AddConsumers(typeof(DependencyInjection).Assembly);
             busConfigurator.UsingRabbitMq((context, cfg) =>
             {
-                cfg
-                    .Host(new Uri(configuration["MessageBroker:Host"]!), host =>
+                cfg.Host(configuration["MessageBroker:Host"]!, "/", host =>
                     {
                         host.Username(configuration["MessageBroker:Username"]!);
                         host.Password(configuration["MessageBroker:Password"]!);

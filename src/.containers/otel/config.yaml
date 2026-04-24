@@ -1,0 +1,59 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+    send_batch_size: 1024
+
+  # Adds resource attributes to every signal
+  resource:
+    attributes:
+      - key: environment
+        value: development
+        action: upsert
+
+  # Drop noisy health check spans
+  filter/healthchecks:
+    traces:
+      span:
+        - 'attributes["http.route"] == "/health/live"'
+        - 'attributes["http.route"] == "/health/ready"'
+
+exporters:
+  # Traces → Jaeger
+  otlp/jaeger:
+    endpoint: jaeger:14317
+    tls:
+      insecure: true
+
+  # Metrics → Prometheus (pull-based — Prometheus scrapes the collector)
+  prometheus:
+    endpoint: "0.0.0.0:8888"
+    namespace: cleanarch
+
+  # Debug — logs every received signal to collector stdout (disable in prod)
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers:  [otlp]
+      processors: [batch, filter/healthchecks]
+      exporters:  [otlp/jaeger, debug]
+
+    metrics:
+      receivers:  [otlp]
+      processors: [batch, resource]
+      exporters:  [prometheus, debug]
+
+    logs:
+      receivers:  [otlp]
+      processors: [batch]
+      exporters:  [debug]   # logs go to Seq via Serilog sink — collector just debug-dumps them

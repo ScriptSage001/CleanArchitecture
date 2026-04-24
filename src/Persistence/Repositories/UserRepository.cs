@@ -1,4 +1,5 @@
-using Domain.Entities;
+using Domain.AggregateRoots;
+using Domain.Identifiers;
 
 namespace Persistence.Repositories;
 
@@ -7,4 +8,4 @@ namespace Persistence.Repositories;
 /// </summary>
 /// <param name="context"></param>
 public class UserRepository(ApplicationDbContext context) 
-    : BaseRepository<User>(context);
+    : BaseRepository<User, UserId>(context);

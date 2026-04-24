@@ -1,4 +1,4 @@
-using Application.Abstractions;
+using Application.Common.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Services;

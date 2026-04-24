@@ -2,5 +2,6 @@ namespace Persistence.Constants;
 
 internal static class TableNames
 {
-    internal const string User = nameof(Domain.Entities.User);
+    internal static readonly string Users = nameof(Users);
+    internal static readonly string RefreshTokens = nameof(RefreshTokens);
 }

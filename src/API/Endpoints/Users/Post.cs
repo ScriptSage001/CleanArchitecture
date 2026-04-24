@@ -1,6 +1,5 @@
 using API.Contracts.Users;
 using API.Extensions;
-using API.Http;
 using Application.Models;
 using Application.Users.Commands.Login;
 using Application.Users.Commands.Register;
@@ -11,7 +10,7 @@ namespace API.Endpoints.Users;
 /// <summary>
 /// Defines the Minimal API Post endpoints for the User entity.
 /// </summary>
-public class Post : IEndpoint
+public class Post : IEndpoint<UsersGroup>
 {
     #region Public Endpoints
 
@@ -21,19 +20,23 @@ public class Post : IEndpoint
     /// <param name="app">The endpoint route builder used to define routes.</param>
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapPost("users/register", RegisterUser)
-                        .WithTags(Tags.Users)
+        app.MapPost("/register", RegisterUser)
+                        .WithName(nameof(RegisterUser))
                         .WithSummary("Register a new user.")
-                        .Produces<UserModel>(StatusCodes.Status200OK)
+                        .WithDescription("Register a new user and returns the generated Access and Refresh Tokens.")
+                        .Produces<AuthResultModel>(StatusCodes.Status200OK)
                         .ProducesProblem(StatusCodes.Status404NotFound)
-                        .ProducesProblem(StatusCodes.Status500InternalServerError);
+                        .ProducesProblem(StatusCodes.Status500InternalServerError)
+                        .HasApiVersion(1);
 
-        app.MapPost("users/login", LoginUser)
-                            .WithTags(Tags.Users)
-                            .WithSummary("Login an existing user.")
-                            .Produces<string>(StatusCodes.Status200OK)
-                            .ProducesProblem(StatusCodes.Status404NotFound)
-                            .ProducesProblem(StatusCodes.Status500InternalServerError);
+        app.MapPost("/login", LoginUser)
+                        .WithName(nameof(LoginUser))
+                        .WithSummary("Login an existing user.")
+                        .WithDescription("Login an existing user and returns the generated Access and Refresh Tokens.")
+                        .Produces<AuthResultModel>(StatusCodes.Status200OK)
+                        .ProducesProblem(StatusCodes.Status404NotFound)
+                        .ProducesProblem(StatusCodes.Status500InternalServerError)
+                        .HasApiVersion(1);
     }
 
     #endregion
@@ -59,7 +62,7 @@ public class Post : IEndpoint
         };
 
         var result = await mediator.Send(command, cancellationToken);
-        return result.Match(Results.Ok, CustomResults.Problem);
+        return result.ToHttpResult();
     }
 
     /// <summary>
@@ -78,7 +81,7 @@ public class Post : IEndpoint
         };
 
         var result = await mediator.Send(command, cancellationToken);
-        return result.Match(Results.Ok, CustomResults.Problem);
+        return result.ToHttpResult();
     }
 
     #endregion

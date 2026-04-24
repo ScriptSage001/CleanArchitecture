@@ -1,5 +1,4 @@
 using API.Extensions;
-using API.Http;
 using Application.Models;
 using Application.Users.Queries;
 using MediatR;
@@ -9,7 +8,7 @@ namespace API.Endpoints.Users;
 /// <summary>
 /// Defines the Minimal API Get endpoints for the User entity.
 /// </summary>
-public class Get : IEndpoint
+public class Get : IEndpoint<UsersGroup>
 {
     #region Public Endpoints
     
@@ -19,26 +18,29 @@ public class Get : IEndpoint
     /// <param name="app"></param>
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapGet("users/{userId:guid}", GetUserByIdAsync)
+        app.MapGet("/{userId:guid}", GetUserByIdAsync)
                         .RequireAuthorization()
-                        .WithTags(Tags.Users)
+                        .WithName(nameof(GetUserByIdAsync))
                         .WithSummary("Fetch an user by id.")
+                        .WithDescription("Fetch an user by id.")
                         .Produces<UserModel>(StatusCodes.Status200OK)
                         .ProducesProblem(StatusCodes.Status404NotFound)
                         .ProducesProblem(StatusCodes.Status500InternalServerError);
         
-        app.MapGet("users/email/{email}", GetUserByEmailAsync)
+        app.MapGet("/email/{email}", GetUserByEmailAsync)
                         .RequireAuthorization()
-                        .WithTags(Tags.Users)
+                        .WithName(nameof(GetUserByEmailAsync))
                         .WithSummary("Fetch an user by email.")
+                        .WithDescription("Fetch an user by email.")
                         .Produces<UserModel>(StatusCodes.Status200OK)
                         .ProducesProblem(StatusCodes.Status404NotFound)
                         .ProducesProblem(StatusCodes.Status500InternalServerError);
         
-        app.MapGet("users/username/{userName}", GetUserByUserNameAsync)
+        app.MapGet("/username/{userName}", GetUserByUserNameAsync)
                         .RequireAuthorization()
-                        .WithTags(Tags.Users)
+                        .WithName(nameof(GetUserByUserNameAsync))
                         .WithSummary("Fetch an user by username.")
+                        .WithDescription("Fetch an user by username.")
                         .Produces<UserModel>(StatusCodes.Status200OK)
                         .ProducesProblem(StatusCodes.Status404NotFound)
                         .ProducesProblem(StatusCodes.Status500InternalServerError);
@@ -63,7 +65,7 @@ public class Get : IEndpoint
         };
         
         var result = await mediator.Send(query, token);
-        return result.Match(Results.Ok, CustomResults.Problem);
+        return result.ToHttpResult();
     }
 
     /// <summary>
@@ -81,7 +83,7 @@ public class Get : IEndpoint
         };
         
         var result = await mediator.Send(query, token);
-        return result.Match(Results.Ok, CustomResults.Problem);
+        return result.ToHttpResult();
     }
     
     /// <summary>
@@ -99,7 +101,7 @@ public class Get : IEndpoint
         };
         
         var result = await mediator.Send(query, token);
-        return result.Match(Results.Ok, CustomResults.Problem);
+        return result.ToHttpResult();
     }
     
     #endregion

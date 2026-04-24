@@ -1,4 +1,4 @@
-using SharedKernel.FunctionalTypes;
+using CoreKernel.Functional.Results;
 
 namespace Domain.Errors;
 
@@ -36,8 +36,8 @@ namespace Domain.Errors;
         /// </summary>
         public readonly struct User
         {
-            public static readonly Error UserNameOrEmailAlreadyInUse = Error.Conflict("User.UserNameOrEmailAlreadyInUse", "The specified UserName or Email is already in use.");
+            public static readonly Error UserNameOrEmailAlreadyInUse = new("User.UserNameOrEmailAlreadyInUse", "The specified UserName or Email is already in use.", ErrorType.Conflict);
 
-            public static readonly Error UserNotFound = Error.NotFound("User.UserNotFound", "The requested user doesn't Exists.");
+            public static readonly Error UserNotFound = new("User.UserNotFound", "The requested user doesn't Exists.", ErrorType.NotFound);
         }
     }

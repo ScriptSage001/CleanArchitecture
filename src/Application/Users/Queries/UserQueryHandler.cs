@@ -1,9 +1,11 @@
+using Application.Common.Abstractions.Persistence;
 using Application.Models;
-using Domain.Entities;
+using CoreKernel.Functional.Results;
+using CoreKernel.Messaging.Queries;
+using Domain.AggregateRoots;
+using Domain.Identifiers;
 using Domain.ValueObjects;
-using SharedKernel.Abstractions;
-using SharedKernel.FunctionalTypes;
-using SharedKernel.Messaging.Abstractions;
+using DomainErrors = Domain.Errors.DomainErrors;
 
 namespace Application.Users.Queries;
 
@@ -11,10 +13,10 @@ namespace Application.Users.Queries;
 /// Handles user queries and retrieves user data based on the provided query parameters.
 /// </summary>
 /// <param name="repository">The repository for accessing user data.</param>
-public class UserQueryHandler(IRepository<User> repository)
-    : IQueryHandler<UserQuery, List<UserModel>>
+public class UserQueryHandler(IRepository<User, UserId> repository)
+    : IQueryHandler<UserQuery, UserModel>
 {
-    private readonly IRepository<User> _repository = repository;
+    private readonly IRepository<User, UserId> _repository = repository;
 
     /// <summary>
     /// Handles the user query and retrieves a list of user models based on the query parameters.
@@ -22,14 +24,14 @@ public class UserQueryHandler(IRepository<User> repository)
     /// <param name="request">The user query containing filter criteria.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A result containing a list of user models.</returns>
-    public async Task<Result<List<UserModel>>> Handle(UserQuery request, CancellationToken cancellationToken)
+    public async Task<Result<UserModel>> Handle(UserQuery request, CancellationToken cancellationToken)
     {
-        IQueryable<User> data;
-
+        User? user;
         // Filter by UserId if provided
         if (request.UserId.HasValue)
         {
-            data = await _repository.Query(u => u.Id == request.UserId, cancellationToken);
+            var userId = UserId.From(request.UserId.Value);
+            user = await _repository.GetByIdAsync(userId, cancellationToken);
         }
         // Filter by UserName if provided
         else if (!string.IsNullOrWhiteSpace(request.UserName))
@@ -37,10 +39,10 @@ public class UserQueryHandler(IRepository<User> repository)
             var userName = UserName.Create(request.UserName);
             if (userName.IsFailure)
             {
-                return Result.Failure<List<UserModel>>(userName.Error);
+                return Result.Failure<UserModel>(userName.Error);
             }
             
-            data = await _repository.Query(u => u.UserName == userName.Value, cancellationToken);
+            user = await _repository.FirstOrDefaultAsync(u => u.UserName == userName.Value, cancellationToken);
         }
         // Filter by Email if provided
         else if (!string.IsNullOrWhiteSpace(request.Email))
@@ -48,19 +50,23 @@ public class UserQueryHandler(IRepository<User> repository)
             var email = Email.Create(request.Email);
             if (email.IsFailure)
             {
-                return Result.Failure<List<UserModel>>(email.Error);
+                return Result.Failure<UserModel>(email.Error);
             }
-            
-            data = await _repository.Query(u => u.Email == email.Value, cancellationToken);
+
+            user = await _repository.FirstOrDefaultAsync(u => u.Email == email.Value, cancellationToken);
         }
-        // Retrieve all users if no filter is provided
         else
         {
-            data = await _repository.Query(u => true, cancellationToken);
+            user = null;
+        }
+
+        if (user == null) 
+        {
+            return Result.Failure<UserModel>(DomainErrors.User.UserNotFound);
         }
 
         // Convert the retrieved user entities to user models
-        return data.AsEnumerable().Select(CreateUserModel).ToList();
+        return CreateUserModel(user);
     }
 
     /// <summary>
@@ -72,14 +78,14 @@ public class UserQueryHandler(IRepository<User> repository)
     {
         return new UserModel
         {
-            Id = user.Id,
+            Id = user.Id.Value,
             UserName = user.UserName.Value,
             Email = user.Email.Value,
             FullName = user.FullName,
             CreatedBy = user.CreatedBy,
             CreatedOn = user.CreatedOn.UtcDateTime,
-            UpdatedBy = user.UpdatedBy,
-            UpdatedOn = user.UpdatedOn.UtcDateTime,
+            UpdatedBy = user.LastModifiedBy,
+            UpdatedOn = user.LastModifiedOn.UtcDateTime,
             IsDeleted = user.IsDeleted
         };
     }
